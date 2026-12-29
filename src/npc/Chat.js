@@ -1,8 +1,13 @@
 import './chat.css';
 
 /**
- * 极简纸艺风聊天面板：扁平半透明面板，完全离线回复引擎。
+ * 极简纸艺风聊天面板。
  * 挂在 #app 下，默认收起为极小的「聊聊」入口。
+ *
+ * 对话引擎可插拔：
+ *   - 传入 responder(text, context) -> string | Promise<string | {text, emotion, suggestions}>
+ *     即由「纸间向导 / 叙事精灵」智能体作答（主程序注入 getContext() 提供位置、地块、进度等实时上下文）；
+ *   - 未传入时回退到本文件内置的离线温柔短句库，保证纯静态托管也能聊。
  */
 
 /* ---------------- 离线回复库 ---------------- */
@@ -191,7 +196,7 @@ function emotionFor(text) {
 
 /* ---------------- 面板 ---------------- */
 
-export function createChat({ avatar, onGesture } = {}) {
+export function createChat({ avatar, onGesture, responder = null, getContext = null, quickActions = null } = {}) {
   const host = document.getElementById('app') || document.body;
   const api = avatar && typeof avatar.say === 'function' ? avatar : null;
 
@@ -215,8 +220,10 @@ export function createChat({ avatar, onGesture } = {}) {
   rootEl.innerHTML = `
     <button class="pw-launcher" type="button" aria-label="展开聊天">聊聊</button>
     <section class="pw-panel" aria-label="和小伴聊天">
-      <div class="pw-portrait"><div class="pw-avatar"></div><div class="pw-portrait-cap">纸间 · 小伴</div></div>
+      <div class="pw-portrait"><div class="pw-avatar"></div><div class="pw-portrait-cap">纸间向导 · 絮</div></div>
       <div class="pw-log" role="log" aria-live="polite"></div>
+      <div class="pw-sugs" aria-label="继续追问"></div>
+      <div class="pw-quick" aria-label="快捷提问"></div>
       <form class="pw-row" autocomplete="off">
         <input class="pw-input" type="text" maxlength="160" placeholder="想说点什么…" aria-label="输入消息" />
         <button class="pw-send" type="submit">发送</button>
@@ -233,6 +240,8 @@ export function createChat({ avatar, onGesture } = {}) {
   const input = rootEl.querySelector('.pw-input');
   const send = rootEl.querySelector('.pw-send');
   const closeBtn = rootEl.querySelector('.pw-close');
+  const quickEl = rootEl.querySelector('.pw-quick');
+  const sugsEl = rootEl.querySelector('.pw-sugs');
   portrait.appendChild(canvasEl);
 
   let open = false;
@@ -241,7 +250,19 @@ export function createChat({ avatar, onGesture } = {}) {
   let thinking = false;
   let lastReply = '';
   let lastKey = '';
+  let activeResponder = typeof responder === 'function' ? responder : null;
   const recentKeys = [];
+
+  const DEFAULT_QUICK = ['下一步去哪', '讲个故事', '这里是什么', '我走到哪了'];
+  const quickList = Array.isArray(quickActions) && quickActions.length ? quickActions.slice(0, 5) : DEFAULT_QUICK;
+  for (const label of quickList) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pw-chip';
+    b.textContent = label;
+    b.addEventListener('click', () => { setOpen(true); submit(label); });
+    quickEl.appendChild(b);
+  }
 
   const gesture = () => {
     if (typeof onGesture === 'function') {
@@ -300,21 +321,58 @@ export function createChat({ avatar, onGesture } = {}) {
     return reply;
   }
 
-  function finish(reply) {
+  function finish(result) {
+    const reply = typeof result === 'string'
+      ? result
+      : String((result && result.text) || '嗯，我听着呢，旅人。');
+    const emotion = (result && typeof result === 'object' && result.emotion) || emotionFor(reply);
+    const suggestions = (result && typeof result === 'object' && Array.isArray(result.suggestions))
+      ? result.suggestions.filter((s) => typeof s === 'string' && s.trim()).slice(0, 3)
+      : [];
     thinking = false;
     input.disabled = false;
     send.disabled = false;
     const typing = log.querySelector('.pw-typing');
     if (typing) typing.remove();
     bubble(reply, 'npc');
-    emo(emotionFor(reply));
+    emo(emotion);
     speak(reply);
+    renderSuggestions(suggestions);
   }
 
+  function renderSuggestions(list) {
+    sugsEl.innerHTML = '';
+    for (const label of list) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pw-chip';
+      b.textContent = label;
+      b.addEventListener('click', () => submit(label));
+      sugsEl.appendChild(b);
+    }
+  }
+
+  /** 外部注入一条消息（章节解锁、卡片续写等），不触发智能体 */
+  function push(text, who = 'npc', extraClass = '') {
+    if (disposed) return;
+    sugsEl.innerHTML = '';
+    const el = bubble(String(text || ''), who, extraClass);
+    if (who === 'npc' && typeof text === 'string') { emo(emotionFor(text)); speak(text); }
+    return el;
+  }
+
+  /** 打开面板并直接提问（供纸页卡片「去问问絮」使用） */
+  function ask(text) {
+    setOpen(true);
+    submit(text);
+  }
+
+  /** 提交一句提问：优先走异步智能体，失败或未注入时回退离线短句库 */
   function submit(text) {
     const value = String(text || '').trim();
     if (!value || thinking || disposed) return;
     gesture();
+    sugsEl.innerHTML = '';
     bubble(value, 'me');
     input.value = '';
     thinking = true;
@@ -322,11 +380,25 @@ export function createChat({ avatar, onGesture } = {}) {
     send.disabled = true;
     emo('thinking');
     bubble('…', 'npc', 'pw-typing');
-    timer = window.setTimeout(() => {
-      timer = null;
-      if (disposed) return;
-      finish(pickReply(value.toLowerCase()));
-    }, 500 + Math.random() * 600);
+
+    const delay = new Promise((res) => {
+      timer = window.setTimeout(() => { timer = null; res(); }, 460 + Math.random() * 520);
+    });
+    let job;
+    try {
+      const ctx = typeof getContext === 'function' ? (getContext() || {}) : {};
+      job = activeResponder ? Promise.resolve(activeResponder(value, ctx)) : Promise.resolve(null);
+    } catch {
+      job = Promise.resolve(null);
+    }
+    Promise.all([job.catch(() => null), delay])
+      .then(([result]) => {
+        if (disposed) return;
+        finish(result && (typeof result === 'string' ? result.trim() : String(result.text || '').trim())
+          ? result
+          : pickReply(value.toLowerCase()));
+      })
+      .catch(() => { if (!disposed) finish(pickReply(value.toLowerCase())); });
   }
 
   function setOpen(next) {
@@ -373,6 +445,8 @@ export function createChat({ avatar, onGesture } = {}) {
     open: () => setOpen(true),
     close: () => setOpen(false),
     toggle: () => setOpen(!open),
+    ask, push, submit,
+    setResponder(fn) { activeResponder = typeof fn === 'function' ? fn : null; },
     dispose,
     get isOpen() { return open; },
   };

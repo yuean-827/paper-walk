@@ -116,6 +116,37 @@
 
 #pw-chat .pw-msg.pw-typing { letter-spacing: .24em; color: #7d877b; }
 
+/* 追问建议与快捷提问：小纸签风格，避免拟物按钮 */
+#pw-chat .pw-sugs,
+#pw-chat .pw-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0 12px 8px;
+}
+#pw-chat .pw-sugs:empty { display: none; }
+#pw-chat .pw-quick {
+  padding-top: 2px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid rgba(122, 106, 90, .12);
+}
+
+#pw-chat .pw-chip {
+  padding: 4px 9px;
+  border: 1px solid rgba(146, 180, 160, .44);
+  border-radius: 10px;
+  background: rgba(226, 238, 228, .58);
+  color: #5c6b5c;
+  font: inherit;
+  font-size: 10.5px;
+  letter-spacing: .03em;
+  cursor: pointer;
+  transition: background .2s ease, transform .2s ease;
+}
+#pw-chat .pw-chip:hover { background: rgba(203, 226, 212, .95); transform: translateY(-1px); }
+#pw-chat .pw-quick .pw-chip { border-color: rgba(180, 164, 144, .42); background: rgba(247, 239, 225, .7); color: #7a6a58; }
+#pw-chat .pw-quick .pw-chip:hover { background: rgba(240, 224, 199, .95); }
+
 #pw-chat .pw-row {
   display: flex;
   gap: 8px;

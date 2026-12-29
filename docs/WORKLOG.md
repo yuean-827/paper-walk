@@ -44,3 +44,10 @@
 - Pages 只允许 `/` 或 `/docs`，因此把 `dist/` 内容作为 `gh-pages` 分支根发布（提交 `609b0b3`），开启 Pages `gh-pages /`。脚本 `docs/github-pages-setup.py`。
 - 线上验证：`https://yuean-827.github.io/paper-walk/` 返回 200、标题正确；`npc/paper-boy.jpg`、`textures/paper-grain.png`、JS/CSS 资源均 200。仓库 `https://github.com/yuean-827/paper-walk`。
 - 非运行必需的大型概念图（约 30MB）留在本地 `references/concepts/`，未纳入版本库以减小仓库体积。
+
+## 2026-12-29 14:10 — AI 驱动的互动叙事扩展
+- 按「每个组件由一个子代理负责、各自管理自己的文件」并行交付三个自包含组件：`src/narrative/Knowledge.js`（84 张卡，7 地块 × 4 类，mulberry32 加权抽样）、`Agent.js`（11 类意图、上下文生成、故事与续写、可选 `PaperWalkLLM` 钩子 4s 回退）、`Progress.js`（碎片→灯笼→五章、localStorage 容错）。三个文件均通过 `node --check` 与独立动态 import 自检。
+- 集成层自写：`src/narrative/Overlay.js` + `overlay.css`（主标题/副标题/完整题名/核心立意与关键词 HUD、章节进度条、8 盏灯笼、絮说建议、折角提示与纸页卡片、顶部短提示）；`src/npc/Chat.js` 扩展异步 `responder` / `getContext` / 快捷提问 / 追问建议 / `ask` / `push`；`main.js` 监听跨格触发卡片、进度订阅、章节聊天播报、AI 续写与 `?clean=1` 隐藏叙事 UI；`index.html` 换主标题/副标题/描述/关键词与内联 SVG favicon。
+- 修复：初始化期 `liveContext()` 早于坐标变量声明的 TDZ 报错；`Agent.js` 惰性动态 import 在构建产物里变成 `/assets/Knowledge.js` 的 404 请求（改为依赖注入）；「讲个故事」回答过短（`respond` 复用 `tellStory` 生成器，现 120–140 字）；续写模板把完整章节名塞进「回头望了一眼」的位置；顶部提示并发叠加上限 3 条。
+- CDP 端到端核验（`captures/narrative-check.mjs`、`final-check.mjs`）：首格必出卡片、查看后收入卡片册并刷新 HUD、AI 续写同时进卡片与聊天、四类上下文问答与追问建议、行走触发碎片提示、直接推进 16 格后 10 碎片/2 灯笼/第四章且 HUD 与聊天同步、故事 120 字、运行时零异常。截图 `captures/final-narrative.png` 与 `final-narrative-progress.png` 确认纸艺暖光一致性。
+- README 改为新主标题/副标题/核心立意/关键词，补叙事机制、操作表、LLM 钩子与组件接口；`docs/COMPONENTS.md` 追加 C12–C15 与 D–H 接口契约，`docs/ASSUMPTIONS.md` 追加 11–12 条。

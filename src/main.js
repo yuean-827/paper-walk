@@ -12,6 +12,10 @@ import { Tile, PLATFORM_HEIGHT } from './world/Tile.js';
 import { createTraveler } from './world/Traveler.js';
 import { createAvatar } from './npc/Avatar.js';
 import { createChat } from './npc/Chat.js';
+import * as Knowledge from './narrative/Knowledge.js';
+import { createAgent, GUIDE_NAME } from './narrative/Agent.js';
+import { createProgress } from './narrative/Progress.js';
+import { createOverlay } from './narrative/Overlay.js';
 
 const canvas = document.getElementById('scene');
 const hintEl = document.getElementById('hint');
@@ -44,18 +48,85 @@ const traveler = createTraveler(scene);
 const tilt = createTiltShift(renderer, scene, camera, { scale: 0.85 });
 const input = createInput(canvas, camera, { planeY: PLATFORM_HEIGHT + 0.045 });
 
-// ---- 纸艺剪纸数字人「小伴」：可实时面部驱动 + 互动聊天 ----
+// ---- 叙事层：纸间向导「絮」、地块卡片、探索进度、纸艺 HUD ----
+const progress = createProgress();
+const agent = createAgent({ knowledge: Knowledge, progress });
+
+let currentKind = 'meadow';
+let currentTileId = 'meadow';
+let lastCard = null;
+const recentCards = [];
+let lastGridKey = null;
+let lastCardStep = -99;
+
+/** 供智能体读取的实时上下文：位置、脚下地块、最近卡片、章节与进度 */
+function liveContext() {
+  const s = progress.snapshot;
+  // 初始化阶段坐标/方向变量尚未声明（TDZ），此时用起点兜底
+  let gx = 0, gz = 0, dx = 0, dy = -1;
+  try { gx = cx; gz = cz; dx = dir.x; dy = dir.y; } catch { /* 起点 */ }
+  return {
+    gx, gz, kind: currentKind, tileId: currentTileId,
+    steps: s.steps, fragments: s.fragments, lanterns: s.lanterns,
+    chapterIndex: s.chapterIndex, chapter: s.chapter,
+    lastCard, recentCards: recentCards.slice(), cards: s.cards,
+    direction: { x: dx, y: dy },
+  };
+}
+
+// ---- 纸艺剪纸数字人 + 互动聊天（responder 接入 AI 向导智能体）----
 const avatarCanvas = document.createElement('canvas');
 avatarCanvas.id = 'pw-avatar-canvas';
 const avatar = createAvatar(avatarCanvas);
 const chat = createChat({
   avatar,
+  responder: (text, ctx) => agent.respond(text, ctx),
+  getContext: liveContext,
   onGesture: () => {
     audio.unlock();
     hintEl.classList.add('dim');
     audio.flutter(0.35, 'path');
   },
 });
+
+/** 卡片「让 AI 续写」：调用叙事精灵续写，同时把结果送进聊天面板 */
+async function continueCard(card) {
+  if (!card) return;
+  overlay.setThinking(true);
+  try {
+    const text = await agent.continueCard(card, liveContext());
+    overlay.appendContinuation(text);
+    chat.push(text, 'npc');
+    audio.flutter(0.26, 'path');
+  } catch {
+    overlay.appendContinuation('风把这一页轻轻翻了过去，絮说，等下一阵风来再写吧。');
+    overlay.setThinking(false);
+  }
+}
+
+const overlay = createOverlay({
+  onView: (card) => {
+    if (!card) return;
+    progress.collectCard(card);
+    audio.flutter(0.32, 'path');
+  },
+  onContinue: (card) => continueCard(card),
+  onAsk: (text) => chat.ask(text),
+});
+overlay.setProgress(progress.snapshot);
+overlay.setGuide(agent.suggest(liveContext()));
+
+progress.on((snap, ev) => {
+  overlay.setProgress(snap);
+  if (ev.type === 'fragment') overlay.toast('拾到一枚纸页碎片');
+  else if (ev.type === 'lantern') overlay.toast('一盏纸灯笼亮了', true);
+  else if (ev.type === 'chapter') {
+    overlay.toast(`解锁 ${ev.chapter.title}`, true);
+    overlay.setGuide(agent.suggest(liveContext()));
+    chat.push(`翻到 ${ev.chapter.title} 了。${ev.chapter.sub}，${ev.chapter.hint}`, 'npc');
+  }
+});
+
 avatar.resize();
 const qs = new URLSearchParams(location.search);
 if (qs.has('chat')) chat.open();
@@ -66,6 +137,7 @@ if (qs.has('clean')) {
   statsEl?.classList.remove('on');
   const chatRoot = document.getElementById('pw-chat');
   if (chatRoot) chatRoot.style.display = 'none';
+  overlay.setVisible(false);
 }
 
 // 把同一张实时驱动的头像作为纸片立牌放进立体书世界（点它即可聊天）
@@ -136,6 +208,7 @@ function createTile(gx, gz, withSound) {
   const seed = (gx * 73856093) ^ (gz * 19349663) ^ 0x9e3779b9;
   const t = new Tile(scene, gx, gz, kind, (seed >>> 0) % 100000, lib,
     withSound ? audio : null, HEIGHT_OF.get(String(id)) ?? 0.3);
+  t.tileId = String(id);
   tiles.set(key(gx, gz), t);
 }
 
@@ -179,6 +252,35 @@ function stepQueue() {
   }
 }
 
+/** 踏入新网格：记录探索进度、按地块类型触发纸页卡片、刷新向导建议 */
+function onEnterGrid(gx, gz) {
+  const here = tiles.get(key(gx, gz));
+  currentKind = here?.kind || 'meadow';
+  currentTileId = here?.tileId || 'meadow';
+
+  const res = progress.visit({ gx, gz, kind: currentKind });
+  if (!res.isNew) return;
+
+  const rare = ['hill', 'tree', 'house', 'bridge'].includes(currentKind);
+  const enoughGap = res.steps - lastCardStep >= 3;
+  // 第一格必定给一张卡片，之后按间隔 + 地块稀有度触发；避免每格弹窗打断漫步
+  if (res.steps === 1 || (enoughGap && Math.random() < (rare ? 0.82 : 0.45))) {
+    const snap = progress.snapshot;
+    const card = Knowledge.drawCard({
+      kind: currentKind, gx, gz,
+      chapter: snap.chapterIndex, steps: snap.steps,
+      exclude: recentCards.map((c) => c.id),
+    });
+    lastCardStep = res.steps;
+    lastCard = card;
+    recentCards.push(card);
+    if (recentCards.length > 4) recentCards.shift();
+    overlay.offerCard(card);
+    audio.flutter(0.24, currentKind);
+  }
+  if (res.steps % 6 === 0 && !overlay.isOpen) overlay.setGuide(agent.suggest(liveContext()));
+}
+
 input.on('gesture', () => {
   audio.unlock();
   hintEl.classList.add('dim');
@@ -219,6 +321,8 @@ window.__paperWalk = {
     return out;
   },
   chat, avatar, tilt, audio,
+  progress, agent, overlay, knowledge: Knowledge, guideName: GUIDE_NAME,
+  get context() { return liveContext(); },
 };
 let statAcc = 0, statFrames = 0;
 
@@ -252,6 +356,9 @@ function loop() {
 
   cx = Math.round(p.x / TILE_SIZE);
   cz = Math.round(p.z / TILE_SIZE);
+
+  const gridKey = key(cx, cz);
+  if (gridKey !== lastGridKey) { lastGridKey = gridKey; onEnterGrid(cx, cz); }
 
   if (frames % 6 === 1) refreshWindow();
   stepQueue();

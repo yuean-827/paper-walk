@@ -70,3 +70,66 @@ export function createPaperTextures() -> {
 - 每个组件只管理自己的文件；主程序保证任何阶段 `npm run build` 通过。
 - 盲评：独立严格评审者以随机顺序并排 A/B 对比成品截图与参考图，指出具体修改点；迭代直到难以稳定辨认且惊艳。
 - 任何使效果变差的改动一律回退。工作日志只追加。用户明确指示优先于评审意见。
+
+## 追加组件（AI 驱动的互动叙事扩展）
+
+| 编号 | 组件 | 文件 | 可衡量目标 |
+|------|------|------|-----------|
+| C12 | 叙事知识库 | `src/narrative/Knowledge.js` | ≥ 60 张卡片、7 种地块 × 4 类齐备、抽取可复现且避开近期重复 |
+| C13 | AI 向导智能体 | `src/narrative/Agent.js` | ≥ 10 类意图、回答嵌入位置/地块/章节/卡片、故事 60–140 字、续写 60–130 字、可选 LLM 钩子 4s 回退 |
+| C14 | 探索进度 | `src/narrative/Progress.js` | 碎片→灯笼→五章阈值可复现、localStorage 容错、快照不可变 |
+| C15 | 叙事浮层 | `src/narrative/Overlay.js` + `overlay.css` | HUD / 卡片 / 提示三层、纯 DOM 无 three 依赖、与纸艺暖光一致 |
+
+### D. `src/narrative/Knowledge.js`
+```js
+export const CARD_TYPES = { knowledge:{label,stamp}, culture:{...}, plot:{...}, emotion:{...} };
+export const CARD_COUNT;
+export function drawCard({kind,gx,gz,chapter,steps,seed?,exclude?}) -> {
+  id, type, typeLabel, stamp, kind, title, body, tags[], chapter, coord };
+export function getCardById(id) -> card | null;
+```
+
+### E. `src/narrative/Agent.js`
+```js
+export const GUIDE_NAME, GUIDE_TITLE;
+export function createAgent({knowledge?, progress?}) -> {
+  name,
+  respond(text, context) -> Promise<{text, emotion?, suggestions?}>,
+  suggest(context) -> string,
+  tellStory(context) -> string,
+  continueCard(card, context) -> Promise<string>,
+  get memory,
+};
+```
+可选真实模型钩子：`globalThis.PaperWalkLLM(prompt, context) -> string | Promise<string>`；超时/异常静默回退本地生成引擎。
+`context` 契约：`{gx,gz,kind,tileId,steps,fragments,lanterns,chapterIndex,chapter,lastCard,recentCards,direction:{x,y},cards}`。
+
+### F. `src/narrative/Progress.js`
+```js
+export const CHAPTERS;  // 5 章，at = 0/3/6/9/12
+export function createProgress({storageKey?, onChange?}) -> {
+  visit({gx,gz,kind?}) -> {isNew,coord,gainedFragment,gainedLantern,chapterUp,chapter,fragments,lanterns,steps},
+  collectCard(card) -> boolean,
+  get snapshot(),   // {steps,visited,fragments,lanterns,chapterIndex,chapter,cards,cardIds,lastCard}
+  on(fn), off(fn), reset(), dispose(),
+};
+```
+
+### G. `src/narrative/Overlay.js`
+```js
+export function createOverlay({onContinue,onAsk,onView}) -> {
+  setProgress(snap), setGuide(text), offerCard(card), openCard(card),
+  appendContinuation(text), setThinking(bool), toast(text, warm?),
+  closeCard(), setVisible(bool), dispose(),
+  get currentCard, get isOpen, get isExpanded,
+};
+```
+
+### H. `src/npc/Chat.js`（扩展后）
+```js
+export function createChat({avatar, onGesture, responder?, getContext?, quickActions?}) -> {
+  open, close, toggle, ask(text), push(text, who?, extraClass?), submit(text),
+  setResponder(fn), dispose, get isOpen,
+};
+```
+`responder(text, context)` 返回 `string | Promise<string | {text, emotion, suggestions}>`；未注入时回退内置离线短句库。
