@@ -1,0 +1,7 @@
+node_modules/
+.workbuddy/
+captures/
+*.log
+.DS_Store
+references/concepts/
+searched-images/

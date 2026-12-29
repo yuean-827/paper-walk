@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>纸间行走 · 立体书地图集</title>
+    <meta name="description" content="在一本向前无限延伸的立体书里漫步" />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+      <div id="hint" aria-live="polite">
+        <span class="hint-title">纸间行走</span>
+        <span class="hint-sub">WASD / 方向键 / 点击地面 行走</span>
+      </div>
+      <div id="loading"><span>正在折起书页…</span></div>
+      <div id="stats"></div>
+    </div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

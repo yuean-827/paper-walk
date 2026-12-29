@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>数字人预览</title>
+<style>html,body{margin:0;height:100%;background:#f5efe3;display:grid;place-items:center}
+canvas{width:540px;height:720px;display:block;background:transparent}</style></head>
+<body>
+<canvas id="face"></canvas>
+<script type="module">
+  import { createAvatar } from '/src/npc/Avatar.js';
+  const a = createAvatar(document.getElementById('face'));
+  let last = performance.now();
+  function tick(t){ const dt = Math.min((t-last)/1000, .05); last=t; a.update(dt); requestAnimationFrame(tick); }
+  requestAnimationFrame(tick);
+  window.__avatar = a;
+</script>
+</body>
+</html>

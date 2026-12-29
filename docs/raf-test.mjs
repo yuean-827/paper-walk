@@ -1,0 +1,14 @@
+const list = await (await fetch('http://127.0.0.1:9222/json')).json();
+const page = list.find(t => t.type === 'page' && t.url.includes('5173'));
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise(r => ws.onopen = r);
+let seq=0; const pending=new Map();
+ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id&&pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id);}};
+const send=(method,params={})=>new Promise(res=>{const id=++seq;pending.set(id,res);ws.send(JSON.stringify({id,method,params}));});
+const ev=async x=>(await send('Runtime.evaluate',{expression:x,returnByValue:true,awaitPromise:true})).result.result.value;
+const measure = `new Promise(res=>{const ts=[];let n=0;const f=t=>{ts.push(t);if(++n<70)requestAnimationFrame(f);else{const d=[];for(let i=1;i<ts.length;i++)d.push(ts[i]-ts[i-1]);d.sort((a,b)=>a-b);res({median:+d[Math.floor(d.length/2)].toFixed(2),mean:+(d.reduce((a,b)=>a+b,0)/d.length).toFixed(2),fps:+(1000/(d.reduce((a,b)=>a+b,0)/d.length)).toFixed(1),p90:+d[Math.floor(d.length*0.9)].toFixed(2)});}};requestAnimationFrame(f);})`;
+console.log('tilt on :', await ev(measure));
+await ev(`__paperWalk.tilt.enabled=false`);
+console.log('tilt off:', await ev(measure));
+await ev(`__paperWalk.tilt.enabled=true`);
+ws.close();

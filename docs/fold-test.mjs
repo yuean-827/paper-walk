@@ -1,0 +1,14 @@
+const list = await (await fetch('http://127.0.0.1:9222/json')).json();
+const page = list.find(t => t.type === 'page' && t.url.includes('5173'));
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise(r => ws.onopen = r);
+let seq = 0; const pending = new Map();
+ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } };
+const send = (method, params = {}) => new Promise(res => { const id = ++seq; pending.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
+const ev = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true })).result.result.value;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+await wait(5000);
+await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+console.log('后退后:', await ev(`(()=>{const s=__paperWalk.tileStates;const v=Object.values(s);return JSON.stringify({pos:__paperWalk.position,total:v.length,foldingDown:v.filter(t=>t.target===0).length,flat:v.filter(t=>t.f<0.1).length,overshoot:v.filter(t=>t.f>1).length,stats:__paperWalkStats})})()`));
+ws.close();
