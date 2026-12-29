@@ -37,3 +37,10 @@
 - 生产构建通过，`dist/npc/paper-boy.jpg` 已包含；截图确认聊天面板头像与书页立牌均换成新形象。
 - 本地 Git 仓库初始化并提交（47 个文件，含 `dist/`），`.gitignore` 排除 `node_modules/`、`.workbuddy/`、`captures/`。
 - GitHub 推送受阻：环境无 `gh`、无 git 凭据/令牌，匿名创建仓库与 gist 均返回 401；已展示 GitHub 连接器授权卡片，等待用户授权或提供 PAT 后即可建仓推送并开启 Pages。
+
+## 2026-12-29 13:50 — GitHub 上传成功
+- 连接器连上后 `git credential fill` 已能取到 GitHub OAuth 凭据（`yuean-827`）；REST API 认证通过。
+- `git push` 两次失败：代理 `CONNECT tunnel failed 502` / `curl 55 Connection was reset`，而 `api.github.com` 可直连 → 改用 GitHub Git Data API 逐文件建 blob、建树、建提交并强制更新 `refs/heads/main`（40 个文件，提交 `443c70f`）。脚本 `docs/github-api-upload.py`。
+- Pages 只允许 `/` 或 `/docs`，因此把 `dist/` 内容作为 `gh-pages` 分支根发布（提交 `609b0b3`），开启 Pages `gh-pages /`。脚本 `docs/github-pages-setup.py`。
+- 线上验证：`https://yuean-827.github.io/paper-walk/` 返回 200、标题正确；`npc/paper-boy.jpg`、`textures/paper-grain.png`、JS/CSS 资源均 200。仓库 `https://github.com/yuean-827/paper-walk`。
+- 非运行必需的大型概念图（约 30MB）留在本地 `references/concepts/`，未纳入版本库以减小仓库体积。
